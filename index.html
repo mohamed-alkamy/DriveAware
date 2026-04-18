@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+  <meta name="theme-color" content="#00e5ff" />
+  <meta name="description"
+    content="Real-time drowsiness detection PWA using facial landmark analysis and cognitive intervention." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="DriveAware" />
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./css/styles.css" />
+
+  <title>DriveAware</title>
+
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+</head>
+
+<body>
+
+  <div class="offline-badge" id="offlineBadge">⚠ OFFLINE CACHED VERSION</div>
+
+  <div id="installBanner">
+    <div class="install-text"><strong>INSTALL DRIVEAWARE</strong><br>Add to home screen for offline use.</div>
+    <button class="install-btn" id="installBtn">INSTALL</button>
+    <button class="install-dismiss" id="installDismiss">✕</button>
+  </div>
+
+  <div id="welcomeScreen">
+    <div class="welcome-box">
+      <div class="welcome-logo">DRIVEAWARE</div>
+      <div class="welcome-sub">Real-Time Driver Drowsiness Detection</div>
+      <button class="start-btn" onclick="startApp()">START SESSION</button>
+    </div>
+  </div>
+
+  <!-- ── Calibration Screen ──────────────────────────────────────────────── -->
+  <div id="calibrationScreen">
+    <div class="calib-box">
+
+      <div class="calib-header">
+        <div class="calib-title">BASELINE CALIBRATION</div>
+        <div class="calib-sub">Personalising your drowsiness threshold</div>
+      </div>
+
+      <div class="calib-preview">
+        <canvas id="calibCanvas" class="calib-canvas"></canvas>
+        <div class="calib-no-face" id="calibNoFace">&#9888; No face detected. Position yourself in frame.</div>
+      </div>
+
+      <div class="calib-countdown-wrap">
+        <div class="calib-ring">
+          <span class="calib-countdown" id="calibCountdown">30</span>
+          <span class="calib-countdown-label">SEC</span>
+        </div>
+        <div class="calib-live">
+          <div class="calib-live-label">LIVE EAR</div>
+          <div class="calib-live-val" id="calibLiveEAR">-</div>
+          <div class="calib-live-label" style="margin-top:6px">SAMPLES</div>
+          <div class="calib-live-val" id="calibSamples">0</div>
+        </div>
+      </div>
+
+      <div class="calib-bar-track">
+        <div class="calib-bar-fill" id="calibProgress"></div>
+      </div>
+
+      <div class="calib-instructions" id="calibInstructions">
+        <div class="calib-instruction-item">&#128065; Look straight at the camera with your eyes open naturally</div>
+        <div class="calib-instruction-item">&#128528; Relax your face, don't squint or open eyes wider than normal</div>
+        <div class="calib-instruction-item">&#128161; Make sure your face is well lit and fully visible</div>
+        <div class="calib-instruction-item">&#9203; Hold still for 30 seconds while we learn your baseline EAR</div>
+      </div>
+
+      <div class="calib-result" id="calibResult" style="display:none">
+        <div class="calib-result-title">CALIBRATION COMPLETE</div>
+        <div class="calib-result-grid">
+          <div class="calib-result-cell">
+            <div class="calib-result-label">PERSONAL MEAN EAR</div>
+            <div class="calib-result-val accent" id="calibResMean">-</div>
+          </div>
+          <div class="calib-result-cell">
+            <div class="calib-result-label">STD DEVIATION</div>
+            <div class="calib-result-val" id="calibResStd">-</div>
+          </div>
+          <div class="calib-result-cell">
+            <div class="calib-result-label">YOUR THRESHOLD</div>
+            <div class="calib-result-val ok" id="calibResThreshold">-</div>
+          </div>
+          <div class="calib-result-cell">
+            <div class="calib-result-label">SAMPLES COLLECTED</div>
+            <div class="calib-result-val" id="calibResSamples">-</div>
+          </div>
+        </div>
+        <div class="calib-result-note" id="calibResFallback" style="display:none">
+          &#9888; Not enough samples collected. Using default threshold (0.200).
+        </div>
+        <button class="calib-launch-btn" onclick="launchMonitor()">START MONITORING →</button>
+      </div>
+
+    </div>
+  </div>
+
+  <div id="resultsModal">
+    <div class="modal-box" id="modalBox">
+      <div class="modal-header">
+        <div class="modal-title">SESSION REPORT</div>
+        <div class="modal-actions">
+          <button class="modal-btn print" onclick="window.print()">🖨 PRINT</button>
+          <button class="modal-btn close" onclick="closeModal()">✕ CLOSE</button>
+        </div>
+      </div>
+      <div id="reportContent"></div>
+    </div>
+  </div>
+
+  <div id="settingsPanel">
+    <div class="settings-box">
+      <div class="modal-header">
+        <div class="modal-title">⚙ SETTINGS</div>
+        <div class="modal-actions">
+          <button class="modal-btn close" onclick="closeSettings()">✕ CLOSE</button>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-section-title">Detection Thresholds</div>
+
+        <div class="settings-row">
+          <div class="settings-label">EAR Threshold<small>Eye Aspect Ratio: lower = more sensitive</small></div>
+          <input type="range" id="earThreshSlider" min="0.10" max="0.35" step="0.01" value="0.20">
+          <span class="settings-val" id="earThreshVal">0.20</span>
+        </div>
+
+        <div class="settings-row">
+          <div class="settings-label">MAR Threshold<small>Mouth Aspect Ratio: yawn detection</small></div>
+          <input type="range" id="marThreshSlider" min="0.30" max="0.80" step="0.01" value="0.55">
+          <span class="settings-val" id="marThreshVal">0.55</span>
+        </div>
+
+        <div class="settings-row">
+          <div class="settings-label">Fatigue Frames<small>Frames before Low Fatigue state</small></div>
+          <input type="range" id="fatigueSlider" min="5" max="40" step="1" value="15">
+          <span class="settings-val" id="fatigueVal">15</span>
+        </div>
+
+        <div class="settings-row">
+          <div class="settings-label">Severe Frames<small>Frames before Severe Drowsiness state</small></div>
+          <input type="range" id="severeSlider" min="20" max="90" step="1" value="45">
+          <span class="settings-val" id="severeVal">45</span>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-section-title">Intervention Timing</div>
+
+        <div class="settings-row">
+          <div class="settings-label">Cooldown (sec)<small>Gap between interventions</small></div>
+          <input type="range" id="cooldownSlider" min="3" max="30" step="1" value="10">
+          <span class="settings-val" id="cooldownVal">10</span>
+        </div>
+
+        <div class="settings-row">
+          <div class="settings-label">Response Window (sec)<small>Time to respond to question</small></div>
+          <input type="range" id="responseSlider" min="4" max="15" step="1" value="8">
+          <span class="settings-val" id="responseVal">8</span>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-section-title">Audio</div>
+
+        <div class="settings-row">
+          <div class="settings-label">Alarm Sound<small>Beep on alarm trigger</small></div>
+          <label class="toggle">
+            <input type="checkbox" id="toggleAlertSound" checked>
+            <span class="toggle-slider"></span>
+          </label>
+          <span class="toggle-label">Enabled</span>
+        </div>
+
+        <div class="settings-row">
+          <div class="settings-label">TTS Voice<small>Spoken questions in Conversation Mode</small></div>
+          <label class="toggle">
+            <input type="checkbox" id="toggleTtsSound" checked>
+            <span class="toggle-slider"></span>
+          </label>
+          <span class="toggle-label">Enabled</span>
+        </div>
+      </div>
+
+      <div class="settings-section">
+      </div>
+    </div>
+  </div>
+
+  <div id="appShell">
+
+    <div class="app-header">
+      <h1>DRIVEAWARE</h1>
+      <span class="header-mode-pill conv" id="headerModePill">CONVERSATION MODE</span>
+      <div class="status-dot" id="statusDot"></div>
+      <div class="header-btns">
+        <button class="hbtn report" onclick="openModal()">📊 REPORT</button>
+        <button class="hbtn settings" onclick="openSettings()">⚙ SETTINGS</button>
+        <button class="hbtn clear" onclick="clearSession()">CLEAR</button>
+      </div>
+    </div>
+
+    <div class="mode-bar">
+      <span class="mode-label">MODE:</span>
+      <div class="mode-toggle">
+        <button class="mode-btn" id="btnAlarmMode" onclick="setMode('alarm')">🔔 ALARM ONLY</button>
+        <button class="mode-btn" id="btnConvMode" onclick="setMode('conversation')">💬 CONVERSATION</button>
+      </div>
+      <span class="mode-desc" id="modeDesc">Cognitive questions for Low Fatigue · Alarm for Severe Drowsiness</span>
+    </div>
+
+    <div id="mainGrid">
+    <div class="main-grid">
+
+      <div class="left-col">
+        <div class="video-wrap" id="videoWrap">
+          <video id="video" playsinline></video>
+          <canvas id="output"></canvas>
+          <div class="cam-label">LIVE FEED</div>
+          <div class="state-banner" id="stateBanner">
+            <span id="bannerText">LOADING...</span>
+            <span id="bannerFrames"></span>
+          </div>
+          <div class="no-face-overlay" id="noFaceOverlay">NO FACE DETECTED</div>
+        </div>
+        <div class="chart-card">
+          <div class="chart-header">
+            <span class="chart-title-txt">EAR HISTORY: 300 FRAMES</span>
+            <div class="chart-legend">
+              <span><span class="leg-dot" style="background:var(--accent)"></span>EAR</span>
+              <span><span class="leg-dot" style="background:rgba(255,255,255,0.28)"></span>Threshold</span>
+              <span><span class="leg-dot" style="background:var(--amber)"></span>TTS</span>
+              <span><span class="leg-dot" style="background:var(--red)"></span>Alarm</span>
+            </div>
+          </div>
+          <canvas id="earChart" height="76"></canvas>
+        </div>
+      </div>
+
+      <div class="col">
+
+        <div class="card">
+          <div class="card-title">Driver State</div>
+          <div class="state-badge" id="stateBadge">INITIALIZING</div>
+          <div class="arc-wrap">
+            <div class="arc-container">
+              <canvas id="eyeArc" width="50" height="50"></canvas>
+              <div class="arc-label">EYE FR</div>
+            </div>
+            <div class="arc-container">
+              <canvas id="mouthArc" width="50" height="50"></canvas>
+              <div class="arc-label">MOUTH FR</div>
+            </div>
+          </div>
+          <div class="counter-row">
+            <div class="counter-item"><span class="counter-label">COUNTER</span><span class="counter-val"
+                id="eyeCounterVal">0</span></div>
+            <div class="counter-item"><span class="counter-label">FATIGUE</span><span class="counter-val"
+                id="fatigueDisplay">15</span></div>
+            <div class="counter-item"><span class="counter-label">SEVERE</span><span class="counter-val"
+                id="severeDisplay">45</span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Facial Metrics</div>
+          <div class="metric">
+            <div class="metric-header">
+              <span class="metric-label">EAR: Eye Aspect Ratio</span>
+              <span class="metric-value" id="earVal">-</span>
+            </div>
+            <div class="bar-track" id="earBarTrack">
+              <div class="bar-fill" id="earBar"></div>
+            </div>
+            <canvas class="spark" id="earSpark" height="28"></canvas>
+          </div>
+          <div class="metric">
+            <div class="metric-header">
+              <span class="metric-label">MAR: Mouth Aspect Ratio</span>
+              <span class="metric-value" id="marVal">-</span>
+            </div>
+            <div class="bar-track" id="marBarTrack">
+              <div class="bar-fill" id="marBar"></div>
+            </div>
+            <canvas class="spark" id="marSpark" height="28"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Intervention Engine</div>
+          <div class="iv-row" id="ivAlarmRow">
+            <div class="iv-dot"></div>
+            <span class="iv-label">ALARM</span>
+            <span class="iv-badge" id="ivAlarmBadge">ARMED</span>
+          </div>
+          <div class="iv-row" id="ivTtsRow">
+            <div class="iv-dot"></div>
+            <span class="iv-label">CONVERSATION</span>
+            <span class="iv-badge" id="ivTtsBadge">ARMED</span>
+          </div>
+          <div class="iv-row" id="ivCooldownRow">
+            <div class="iv-dot"></div>
+            <span class="iv-label">COOLDOWN</span>
+            <span class="iv-badge" id="ivCooldownBadge">-</span>
+          </div>
+          <div class="response-wrap" id="responseWrap" style="display:none">
+            <div class="resp-label">RESPONSE WINDOW <span id="responseTimer">8s</span></div>
+            <div class="resp-track">
+              <div class="resp-fill" id="responseFill"></div>
+            </div>
+          </div>
+          <div style="margin-top:7px">
+            <div class="cat-badge" id="catBadge" style="display:none"></div>
+            <div class="question-box" id="questionBox">No question active.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Event Log</div>
+          <div class="log" id="log"></div>
+        </div>
+
+      </div>
+
+      <div class="col">
+
+        <div class="card">
+          <div class="card-title">Session Summary</div>
+          <div class="summary-grid">
+            <div class="summary-cell">
+              <div class="summary-num" id="sumTotal">0</div>
+              <div class="summary-lbl">TOTAL</div>
+            </div>
+            <div class="summary-cell">
+              <div class="summary-num ok" id="sumResponded">0</div>
+              <div class="summary-lbl">RESPONDED</div>
+            </div>
+            <div class="summary-cell">
+              <div class="summary-num amber" id="sumNoResponse">0</div>
+              <div class="summary-lbl">NO RESPONSE</div>
+            </div>
+            <div class="summary-cell">
+              <div class="summary-num red" id="sumAlarms">0</div>
+              <div class="summary-lbl">ALARMS</div>
+            </div>
+          </div>
+          <div class="stat-row"><span class="stat-lbl">Response Rate</span><span class="stat-val"
+              id="responseRate">-</span></div>
+          <div class="stat-row"><span class="stat-lbl">Avg Re-Alert Time</span><span class="stat-val" id="avgReAlert">-
+              s</span></div>
+          <div class="stat-row"><span class="stat-lbl">Avg Gap Between IV</span><span class="stat-val" id="avgGap">-
+              s</span></div>
+          <div class="stat-row"><span class="stat-lbl">Session Duration</span><span class="stat-val"
+              id="sessionDuration">00:00</span></div>
+          <div class="stat-row"><span class="stat-lbl">Current Mode</span><span class="stat-val"
+              id="currentModeLabel">-</span></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Question Categories</div>
+          <div class="cat-row">
+            <span class="cat-badge math" style="width:50px;text-align:center">MATH</span>
+            <div style="flex:1;height:4px;background:var(--border);border-radius:2px;overflow:hidden">
+              <div style="height:100%;background:var(--accent);border-radius:2px;transition:width 0.3s" id="mathBar">
+              </div>
+            </div>
+            <span
+              style="font-family:'Share Tech Mono',monospace;font-size:0.58rem;color:var(--accent);width:14px;text-align:right"
+              id="mathCount">0</span>
+          </div>
+          <div class="cat-row">
+            <span class="cat-badge trivia" style="width:50px;text-align:center">TRIVIA</span>
+            <div style="flex:1;height:4px;background:var(--border);border-radius:2px;overflow:hidden">
+              <div style="height:100%;background:var(--amber);border-radius:2px;transition:width 0.3s" id="triviaBar">
+              </div>
+            </div>
+            <span
+              style="font-family:'Share Tech Mono',monospace;font-size:0.58rem;color:var(--amber);width:14px;text-align:right"
+              id="triviaCount">0</span>
+          </div>
+          <div class="cat-row">
+            <span class="cat-badge memory" style="width:50px;text-align:center">MEMORY</span>
+            <div style="flex:1;height:4px;background:var(--border);border-radius:2px;overflow:hidden">
+              <div style="height:100%;background:var(--ok);border-radius:2px;transition:width 0.3s" id="memoryBar">
+              </div>
+            </div>
+            <span
+              style="font-family:'Share Tech Mono',monospace;font-size:0.58rem;color:var(--ok);width:14px;text-align:right"
+              id="memoryCount">0</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Cognitive Load Trend</div>
+          <div class="trend-status-row">
+            <div class="trend-status muted" id="trendStatus">WAITING</div>
+            <div class="trend-slope" id="trendSlope">-</div>
+          </div>
+          <canvas class="trend-spark" id="trendSpark" height="36"></canvas>
+          <div class="trend-meta-row">
+            <div class="trend-meta-item">
+              <div class="trend-meta-label">LAST RESPONSE TIME</div>
+              <div class="trend-meta-val" id="trendLastRT">-</div>
+            </div>
+            <div class="trend-meta-item">
+              <div class="trend-meta-label">DATA POINTS</div>
+              <div class="trend-meta-val" id="trendPoints">0</div>
+            </div>
+          </div>
+          <div class="trend-warn" id="trendWarn" style="display:none">
+            ⚠ Response times are increasing - cognitive fatigue may precede visual drowsiness
+          </div>
+        </div>
+
+        <div class="card" style="flex:1">
+          <div class="card-title">Intervention History</div>
+          <div class="history-list" id="historyList">
+            <div
+              style="font-family:'Share Tech Mono',monospace;font-size:0.57rem;color:var(--muted);text-align:center;padding:16px 0">
+              No interventions yet.</div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+    </div><!-- /#mainGrid -->
+
+    <script src="./js/app.js"></script>
+    <script src="./js/detection.js"></script>
+    <script src="./js/alerts.js"></script>
+    <script src="./js/ui.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,36 @@
+# 🚗 DriveAware  
+**AI-Powered Driver Drowsiness Detection Web App (PWA)**
+
+DriveAware is a Progressive Web App (PWA) designed to improve road safety by detecting driver drowsiness in real time using facial landmark analysis. The system uses computer vision to monitor eye movement and facial behavior, then triggers alerts to keep the driver awake and attentive.
+
+---
+
+## 📌 Features
+
+- 👁️ **Real-Time Face Tracking**  
+  Uses facial landmark detection to monitor eye closure and head position.
+
+- 😴 **Drowsiness Detection**  
+  Detects signs of fatigue such as prolonged eye closure (blink rate / eye aspect ratio).
+
+- 🚨 **Alert System**  
+  Triggers visual and/or audio alerts when drowsiness is detected.
+
+- 📱 **Progressive Web App (PWA)**  
+  - Installable on mobile and desktop  
+  - Works offline using Service Workers  
+  - App-like experience in browser
+
+- 🎯 **Lightweight & Fast**  
+  Runs entirely in the browser—no backend required.
+
+---
+
+## 🧠 How It Works
+
+1. The app accesses your device camera.
+2. Facial landmarks are detected using MediaPipe Face Mesh.
+3. Eye and facial metrics are continuously analyzed.
+4. If drowsiness thresholds are exceeded:
+   - Alerts are triggered
+   - User is prompted to stay alert
